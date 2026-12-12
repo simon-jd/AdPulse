@@ -6,8 +6,10 @@ import logging
 import os
 import threading
 import uuid
-from concurrent.futures import ThreadPoolExecutor
+from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 from queue import Empty, SimpleQueue
 from time import monotonic_ns
 
@@ -34,6 +36,19 @@ def record_commit(path, batch_ids, events, started, writing, flushed, committing
             trace.write(canonical(row) + "\n")
     except OSError:
         logging.getLogger(__name__).exception("Cannot append collector transaction trace")
+
+
+@dataclass
+class Batch:
+    events: list
+    client_batch_id: str
+    batch_id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    received_at: int = field(default_factory=now_ms)
+
+    def packets(self):
+        return [dict(batch_id=self.batch_id, client_batch_id=self.client_batch_id,
+                     receipt_id=f"{self.batch_id}:{i}", index=i, received_at=self.received_at, event=e)
+                for i, e in enumerate(self.events)]
 
 
 class KafkaReceiptWriter:
@@ -68,13 +83,14 @@ class KafkaReceiptWriter:
             self.stopped.set()
 
     def accept(self, events, client_batch_id):
-        batch_id = str(uuid.uuid4())
-        received_at = now_ms()
-        packets = [dict(batch_id=batch_id, client_batch_id=client_batch_id, receipt_id=f"{batch_id}:{i}",
-                        index=i, received_at=received_at, event=e) for i, e in enumerate(events)]
-        delivery, errors = [], []
+        return self.commit([Batch(events, client_batch_id)])[0]
 
-        def callback(receipt_id, payload_hash):
+    def commit(self, batches):
+        groups = [(batch, batch.packets(), []) for batch in batches]
+        events = sum(len(batch.events) for batch in batches)
+        errors, manifests = [], []
+
+        def callback(delivery, receipt_id, payload_hash):
             def on_delivery(error, message):
                 if error:
                     self._observe_error(error)
@@ -89,24 +105,27 @@ class KafkaReceiptWriter:
                 started = monotonic_ns()
                 self.producer.begin_transaction()
                 writing = monotonic_ns()
-                for packet in packets:
-                    event = packet["event"]
-                    key = str(event.get("event_id", packet["receipt_id"])) if isinstance(event, dict) else packet["receipt_id"]
-                    self.producer.produce(f"{self.prefix}.raw", key=key, value=canonical(packet),
-                                          on_delivery=callback(packet["receipt_id"], digest(packet)))
-                if self.producer.flush(30) or errors or len(delivery) != len(packets):
+                for _, packets, delivery in groups:
+                    for packet in packets:
+                        event, rid = packet["event"], packet["receipt_id"]
+                        key = str(event.get("event_id", rid)) if isinstance(event, dict) else rid
+                        self.producer.produce(f"{self.prefix}.raw", key=key, value=canonical(packet),
+                                              on_delivery=callback(delivery, rid, digest(packet)))
+                if self.producer.flush(30) or errors or any(len(d) != len(p) for _, p, d in groups):
                     raise RuntimeError(f"Raw delivery failed: {errors}")
                 flushed = monotonic_ns()
-                manifest = dict(record_type="receipt", batch_id=batch_id, client_batch_id=client_batch_id,
-                                received_at=received_at, count=len(packets),
-                                records=sorted(delivery, key=lambda d: d["receipt_id"]),
-                                receipt_ids=[p["receipt_id"] for p in packets])
-                self.producer.produce(f"{self.prefix}.receipts", key=batch_id, value=canonical(manifest))
+                for batch, packets, delivery in groups:
+                    manifest = dict(record_type="receipt", batch_id=batch.batch_id,
+                                    client_batch_id=batch.client_batch_id, received_at=batch.received_at,
+                                    count=len(packets), records=sorted(delivery, key=lambda d: d["receipt_id"]),
+                                    receipt_ids=[p["receipt_id"] for p in packets])
+                    self.producer.produce(f"{self.prefix}.receipts", key=batch.batch_id, value=canonical(manifest))
+                    manifests.append(manifest)
                 committing = monotonic_ns()
                 self.producer.commit_transaction(60)
                 committed = monotonic_ns()
             except Exception as exc:
-                FAILED.inc()
+                FAILED.inc(len(batches))
                 self._observe_error(exc)
                 if not self.stopped.is_set():
                     try:
@@ -115,11 +134,12 @@ class KafkaReceiptWriter:
                         self._observe_error(abort_error)
                 raise
         if self.trace_path:
-            record_commit(self.trace_path, [batch_id], len(packets), started, writing, flushed,
+            record_commit(self.trace_path, [b.batch_id for b in batches], events, started, writing, flushed,
                           committing, committed)
-        ACCEPTED.inc(len(packets))
-        return dict(batch_id=batch_id, client_batch_id=client_batch_id, accepted=len(packets),
-                    received_at=received_at, manifest_sha256=digest(manifest), receipt_ids=manifest["receipt_ids"])
+        ACCEPTED.inc(events)
+        return [dict(batch_id=m["batch_id"], client_batch_id=m["client_batch_id"], accepted=m["count"],
+                     received_at=m["received_at"], manifest_sha256=digest(m), receipt_ids=m["receipt_ids"])
+                for m in manifests]
 
 
 class AdmissionRejected(Exception):
@@ -206,6 +226,95 @@ class ProducerPool:
         self.executor.shutdown()
 
 
+class GroupWriter:
+    """One Kafka worker. Form FIFO groups without blocking the HTTP event loop."""
+
+    def __init__(self, capacity, limit, *, linger_ms=0, budget_ms=None):
+        if not 1 <= limit <= capacity or linger_ms < 0 or (budget_ms is not None and budget_ms <= 0):
+            raise ValueError("Invalid collector queue, group limit or timing")
+        self.capacity, self.limit = capacity, limit
+        self.linger_ns = linger_ms * 1_000_000
+        self.budget_ns = budget_ms * 1_000_000 if budget_ms is not None else None
+        self.service_ns = 10_000_000
+        self.active_since = None
+        self.writer = KafkaReceiptWriter(stop_on_fence=True)
+        self.pending = deque()
+        self.changed = threading.Condition()
+        self.closing = False
+        self.thread = threading.Thread(target=self._run, name="collector-commit")
+        self.thread.start()
+
+    @property
+    def ready(self):
+        return not self.closing and not self.writer.stopped.is_set()
+
+    def _estimate_wait(self, now):
+        # Older full groups must run first. Charge at least one service interval
+        # for active work and increase the estimate if the broker stalls.
+        wait = (len(self.pending) // self.limit) * self.service_ns
+        if self.active_since is not None:
+            wait += max(self.service_ns, now - self.active_since)
+        return wait
+
+    async def accept_async(self, events, client_batch_id):
+        with self.changed:
+            if not self.ready:
+                raise AdmissionRejected("Producer unavailable")
+            now = monotonic_ns()
+            if len(self.pending) >= self.capacity:
+                raise AdmissionRejected("Collector queue full")
+            if self.budget_ns is not None and self._estimate_wait(now) > self.budget_ns:
+                raise AdmissionRejected("Collector wait budget exceeded")
+            result = Future()
+            # From admission onward, an HTTP cancellation cannot withdraw one
+            # member of a transaction or cancel the worker's result future.
+            result.set_running_or_notify_cancel()
+            self.pending.append((now, Batch(events, client_batch_id), result))
+            self.changed.notify()
+        return await asyncio.wrap_future(result)
+
+    def _take(self):
+        with self.changed:
+            self.changed.wait_for(lambda: self.pending or self.closing)
+            if not self.pending:
+                return []
+            deadline = self.pending[0][0] + self.linger_ns
+            while len(self.pending) < self.limit and self.ready:
+                remaining = deadline - monotonic_ns()
+                if remaining <= 0:
+                    break
+                self.changed.wait(remaining / 1e9)
+            self.active_since = monotonic_ns()
+            return [self.pending.popleft() for _ in range(min(self.limit, len(self.pending)))]
+
+    def _run(self):
+        while group := self._take():
+            try:
+                if self.writer.stopped.is_set():
+                    raise AdmissionRejected("Producer unavailable")
+                replies = self.writer.commit([batch for _, batch, _ in group])
+            except Exception as exc:
+                for _, _, result in group:
+                    result.set_exception(exc)
+            else:
+                for (_, _, result), reply in zip(group, replies, strict=True):
+                    result.set_result(reply)
+            finally:
+                with self.changed:
+                    elapsed = monotonic_ns() - self.active_since
+                    self.service_ns = (7 * self.service_ns + elapsed) // 8
+                    self.active_since = None
+
+    def close(self):
+        with self.changed:
+            self.closing = True
+            self.changed.notify()
+        self.thread.join()
+
+
+ASYNC_WRITERS = (SingleSlotWriter, ProducerPool, GroupWriter)
+
+
 def configured_writer():
     mode = os.getenv("COLLECTOR_MODE", "A0")
     if mode == "A0":
@@ -214,6 +323,11 @@ def configured_writer():
         return SingleSlotWriter()
     if mode == "B":
         return ProducerPool(int(os.getenv("COLLECTOR_PRODUCERS", "2")))
+    if mode in {"C", "D"}:
+        options = {"linger_ms": int(os.getenv("COLLECTOR_LINGER_MS", "5"))} if mode == "C" else {
+            "budget_ms": int(os.getenv("COLLECTOR_WAIT_MS", "100"))}
+        return GroupWriter(int(os.getenv("COLLECTOR_QUEUE", "64")), int(os.getenv("COLLECTOR_GROUP", "16")),
+                           **options)
     raise ValueError(f"Unknown COLLECTOR_MODE: {mode}")
 
 
@@ -224,7 +338,7 @@ def create_app(writer=None):
         try:
             yield
         finally:
-            if isinstance(app.state.writer, (SingleSlotWriter, ProducerPool)):
+            if isinstance(app.state.writer, ASYNC_WRITERS):
                 await run_in_threadpool(app.state.writer.close)
 
     application = FastAPI(title="AdPulse collector", version="0.1.0", lifespan=lifespan)
@@ -258,7 +372,7 @@ def create_app(writer=None):
             raise HTTPException(422, "Invalid client_batch_id")
         current = application.state.writer
         try:
-            if isinstance(current, (SingleSlotWriter, ProducerPool)):
+            if isinstance(current, ASYNC_WRITERS):
                 return await current.accept_async(batch["events"], client_id)
             return await run_in_threadpool(current.accept, batch["events"], client_id)
         except AdmissionRejected as exc:
