@@ -2,6 +2,8 @@
 
 [English](README.md) · [真实演示录屏](docs/demo/adpulse-local-demo.mp4) · [运行时迁移与故障验证](docs/operations-validation.md)
 
+单个 collector 等 Kafka 提交后，每秒能确认多少条事件？[并发接入实验](docs/evidence/concurrent-ingest/README.md)比较阻塞锁、单槽准入、多个 producer 和合并提交。另见[复现步骤](docs/evidence/concurrent-ingest/protocol.md#reproduction)和[故障对账结果](docs/evidence/concurrent-ingest/faults.md)。
+
 根据 [`docs/project-brief.md`](docs/project-brief.md) 实现的可运行数据工程项目。输入仅为合成广告事件；不包含真实广告或用户数据。
 
 真实链路：**Python generator → HTTP collector → Kafka → Flink SQL / Java → Kafka 完整值结果 → ClickHouse**。另有 PostgreSQL / Debezium 历史维度、S3 兼容归档、独立 Python oracle、发布版本校正、Prometheus / Grafana。

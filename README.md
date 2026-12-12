@@ -4,6 +4,8 @@ A stateful advertising-measurement backend with auditable collection, event-time
 
 [中文说明](README.zh-CN.md) · [Architecture](docs/architecture.md) · [Query contract](docs/query-api.md) · [Operations evidence](docs/operations-validation.md) · [Scaling measurements](docs/scaling-validation.md) · [60-second demo](docs/demo/adpulse-local-demo.mp4)
 
+How many events can one collector acknowledge after Kafka commits? The [concurrent ingestion study](docs/evidence/concurrent-ingest/README.md) compares locking, admission control, producer pools and shared commits. See the [reproduction steps](docs/evidence/concurrent-ingest/protocol.md#reproduction) and [fault results](docs/evidence/concurrent-ingest/faults.md).
+
 ```mermaid
 flowchart LR
     G[Event generator] --> C[HTTP collector]

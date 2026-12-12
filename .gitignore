@@ -15,3 +15,6 @@ artifacts/
 docs/evidence/**/bank-update.json
 tools/recording/node_modules/
 *.webm
+
+# Local collector runs and disposable Compose bind mounts
+/ingest-runs/

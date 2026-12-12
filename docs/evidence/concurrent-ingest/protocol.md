@@ -150,3 +150,21 @@ the unit's summary rows in execution order. Fault reports also live under
 its own collector log, transaction trace and client artifacts. The driver
 reclaims only the three temporary broker data directories after a
 successful shutdown of the matching capacity or smoke stack.
+
+### Rebuild the tables
+
+Keep attempt directories outside the checkout or under `ingest-runs/`.
+The example assumes one complete, valid reservation per timed key and
+the directory names above. Select only those units, keeping every
+nonqualifying round in them. List execution failures, interruptions
+and replacements separately with their original outcomes. Do not mix
+invalid timing samples into the tables.
+
+```bash
+.venv/bin/python -m scripts.ingest_tables faults "$OUT"/{fault,drain}-*/rows.jsonl
+.venv/bin/python -m scripts.ingest_tables capacity "$OUT"/rate-*/rows.jsonl
+```
+
+The renderer also accepts concatenated JSONL files. Preserve row order
+within each unit. It reuses the matrix checks and refuses incomplete or
+duplicate units. Percentages and times are rounded for display only.
