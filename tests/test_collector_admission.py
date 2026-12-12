@@ -166,3 +166,71 @@ def test_default_is_blocking_and_unknown_mode_fails(monkeypatch, producer):
     monkeypatch.setenv("COLLECTOR_MODE", "typo")
     with pytest.raises(ValueError, match="COLLECTOR_MODE"):
         collector.configured_writer()
+
+
+@pytest.mark.parametrize("size", [2, 4, 8])
+def test_pool_reserves_independent_producers_through_commit(monkeypatch, size):
+    ids, stubs = [], []
+    entered, release = threading.Barrier(size + 1), threading.Event()
+
+    def commit(timeout):
+        entered.wait(10)
+        assert release.wait(10)
+
+    def factory(options):
+        ids.append(options["transactional.id"])
+        stub = producer_stub()
+        stub.commit_transaction.side_effect = commit
+        stubs.append(stub)
+        return stub
+
+    monkeypatch.setattr("confluent_kafka.Producer", factory)
+    monkeypatch.setenv("COLLECTOR_TRANSACTIONAL_ID", "pool")
+    monkeypatch.setenv("COLLECTOR_MODE", "B")
+    monkeypatch.setenv("COLLECTOR_PRODUCERS", str(size))
+
+    async def run():
+        app = collector.create_app()
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app), httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            assert ids == [f"pool-{i}" for i in range(size)]
+            pending = [asyncio.create_task(client.post("/v1/events", json=dict(BATCH, client_batch_id=str(i))))
+                       for i in range(size)]
+            try:
+                await asyncio.to_thread(entered.wait, 10)
+                assert not any(task.done() for task in pending)
+                pending[0].cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await pending[0]
+                busy = await client.post("/v1/events", json=BATCH)
+                assert busy.status_code == 503 and busy.headers["Retry-After"] == "1"
+            finally:
+                release.set()
+            for i, response in enumerate(await asyncio.gather(*pending[1:]), 1):
+                assert response.status_code == 202 and response.json()["client_batch_id"] == str(i)
+        for stub in stubs:
+            stub.begin_transaction.assert_called_once()
+            stub.commit_transaction.assert_called_once_with(60)
+
+    asyncio.run(run())
+
+
+def test_pool_retires_only_fenced_members(monkeypatch):
+    first, second = producer_stub(), producer_stub()
+    error = KafkaException(KafkaError(KafkaError.PRODUCER_FENCED))
+    first.begin_transaction.side_effect = error
+    second.begin_transaction.side_effect = [None, None, error]
+    factory = Mock(side_effect=[first, second])
+    monkeypatch.setattr("confluent_kafka.Producer", factory)
+    monkeypatch.setenv("COLLECTOR_MODE", "B")
+    monkeypatch.setenv("COLLECTOR_PRODUCERS", "2")
+    with TestClient(collector.create_app()) as client:
+        assert client.post("/v1/events", json=BATCH).status_code == 503
+        assert client.get("/health").status_code == 200
+        assert client.post("/v1/events", json=BATCH).status_code == 202
+        assert client.post("/v1/events", json=BATCH).status_code == 202
+        assert client.post("/v1/events", json=BATCH).status_code == 503
+        assert client.get("/health").status_code == 503
+        assert client.post("/v1/events", json=BATCH).status_code == 503
+    first.begin_transaction.assert_called_once()
+    assert factory.call_count == 2

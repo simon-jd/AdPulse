@@ -8,6 +8,7 @@ import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from queue import Empty, SimpleQueue
 from time import monotonic_ns
 
 from fastapi import FastAPI, HTTPException, Request
@@ -36,7 +37,7 @@ def record_commit(path, batch_ids, events, started, writing, flushed, committing
 
 
 class KafkaReceiptWriter:
-    def __init__(self, *, stop_on_fence=False):
+    def __init__(self, *, stop_on_fence=False, suffix=""):
         from confluent_kafka import Producer
         self.stopped = threading.Event()
         self.stop_on_fence = stop_on_fence
@@ -45,7 +46,7 @@ class KafkaReceiptWriter:
         options = {
             "bootstrap.servers": os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:19092"),
             "enable.idempotence": True, "acks": "all",
-            "transactional.id": os.getenv("COLLECTOR_TRANSACTIONAL_ID", "adpulse-collector-1"),
+            "transactional.id": os.getenv("COLLECTOR_TRANSACTIONAL_ID", "adpulse-collector-1") + suffix,
             "transaction.timeout.ms": 900000, "message.timeout.ms": 30000,
         }
         if stop_on_fence:
@@ -166,12 +167,53 @@ class SingleSlotWriter:
         self.executor.shutdown()
 
 
+class ProducerPool:
+    """Reserve an independent transactional producer for each active request."""
+
+    def __init__(self, size):
+        if size not in {2, 4, 8}:
+            raise ValueError("COLLECTOR_PRODUCERS must be 2, 4 or 8")
+        self.writers = [KafkaReceiptWriter(stop_on_fence=True, suffix=f"-{i}") for i in range(size)]
+        self.idle = SimpleQueue()
+        for writer in self.writers:
+            self.idle.put(writer)
+        self.executor = ThreadPoolExecutor(max_workers=size, thread_name_prefix="collector")
+
+    @property
+    def ready(self):
+        return any(not writer.stopped.is_set() for writer in self.writers)
+
+    async def accept_async(self, events, client_batch_id):
+        try:
+            writer = self.idle.get_nowait()
+        except Empty:
+            raise AdmissionRejected("Collector busy" if self.ready else "Producer unavailable") from None
+        try:
+            work = self.executor.submit(writer.accept, events, client_batch_id)
+        except BaseException:
+            self.idle.put(writer)
+            raise
+
+        def release(_):
+            # A fenced producer stays out of rotation until a deliberate restart.
+            if not writer.stopped.is_set():
+                self.idle.put(writer)
+
+        work.add_done_callback(release)
+        return await asyncio.wrap_future(work)
+
+    def close(self):
+        self.executor.shutdown()
+
+
 def configured_writer():
     mode = os.getenv("COLLECTOR_MODE", "A0")
     if mode == "A0":
         return KafkaReceiptWriter()
     if mode == "A":
         return SingleSlotWriter()
+    if mode == "B":
+        return ProducerPool(int(os.getenv("COLLECTOR_PRODUCERS", "2")))
     raise ValueError(f"Unknown COLLECTOR_MODE: {mode}")
 
 
@@ -182,7 +224,7 @@ def create_app(writer=None):
         try:
             yield
         finally:
-            if isinstance(app.state.writer, SingleSlotWriter):
+            if isinstance(app.state.writer, (SingleSlotWriter, ProducerPool)):
                 await run_in_threadpool(app.state.writer.close)
 
     application = FastAPI(title="AdPulse collector", version="0.1.0", lifespan=lifespan)
@@ -216,7 +258,7 @@ def create_app(writer=None):
             raise HTTPException(422, "Invalid client_batch_id")
         current = application.state.writer
         try:
-            if isinstance(current, SingleSlotWriter):
+            if isinstance(current, (SingleSlotWriter, ProducerPool)):
                 return await current.accept_async(batch["events"], client_id)
             return await run_in_threadpool(current.accept, batch["events"], client_id)
         except AdmissionRejected as exc:
