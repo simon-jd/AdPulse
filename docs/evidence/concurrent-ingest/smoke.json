@@ -1,0 +1,49 @@
+{
+  "seed": 98697240,
+  "requests": 5,
+  "smoke": {
+    "passed": true,
+    "phase": "complete",
+    "submitted_records": 492,
+    "acknowledged": 492,
+    "expected_metrics": 179,
+    "actual_metrics": 179,
+    "expected_associations": 74,
+    "actual_associations": 74,
+    "difference_count": 0,
+    "completeness": {
+      "acknowledged": 492,
+      "archived": 492,
+      "classified": 492,
+      "archive_missing_count": 0,
+      "processing_pending_count": 0,
+      "archive_missing": [],
+      "processing_pending": [],
+      "sample_limit": 100,
+      "archive_complete": true,
+      "lineage_complete": true
+    }
+  },
+  "reconcile": {
+    "passed": true,
+    "phase": "complete",
+    "acknowledged": 492,
+    "expected_metrics": 179,
+    "actual_metrics": 179,
+    "expected_associations": 74,
+    "actual_associations": 74,
+    "difference_count": 0,
+    "completeness": {
+      "acknowledged": 492,
+      "archived": 492,
+      "classified": 492,
+      "archive_missing_count": 0,
+      "processing_pending_count": 0,
+      "archive_missing": [],
+      "processing_pending": [],
+      "sample_limit": 100,
+      "archive_complete": true,
+      "lineage_complete": true
+    }
+  }
+}

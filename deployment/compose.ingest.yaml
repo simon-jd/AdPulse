@@ -1,0 +1,99 @@
+# Overlay for a separate, single-broker integration stack. Use with compose.yaml.
+# Mount the checkout over the cached runtime so source and jobs match the host.
+x-dev: &dev
+  cpuset: "${ADPULSE_CPUSET:?set the development CPU list}"
+  cpu_shares: 128
+
+x-python-dev: &python-dev
+  <<: *dev
+  environment:
+    PYTHONPATH: /app
+    PYTHONDONTWRITEBYTECODE: "1"
+  volumes:
+    - &code ../adpulse:/app/adpulse:ro
+    - &contracts ../contracts:/app/contracts:ro
+
+x-inspector: &inspector
+  <<: *python-dev
+  volumes:
+    - *code
+    - *contracts
+    - &inspection "${ADPULSE_LAB_DIR:?set a private data directory}/inspection:/inspection"
+
+x-flink-dev: &flink-dev
+  <<: *dev
+  volumes:
+    - &state "${ADPULSE_LAB_DIR}/flink:/opt/flink/state"
+    - ../flink-jobs/target/adpulse-jobs.jar:/opt/flink/usrlib/adpulse-jobs.jar:ro
+    - ../contracts:/opt/adpulse/contracts:ro
+
+services:
+  kafka:
+    <<: *dev
+    ports: !override ["127.0.0.1:27592:19092"]
+    environment:
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://127.0.0.1:27592
+    volumes: ["${ADPULSE_LAB_DIR}/kafka:/var/lib/kafka/data"]
+    tmpfs: [/etc/kafka/secrets, /mnt/shared/config]
+  postgres:
+    <<: *dev
+    ports: !override ["127.0.0.1:27532:5432"]
+    volumes: ["${ADPULSE_LAB_DIR}/postgres:/var/lib/postgresql/data"]
+  clickhouse:
+    <<: *dev
+    ports: !override ["127.0.0.1:27523:8123"]
+    volumes:
+      - "${ADPULSE_LAB_DIR}/clickhouse:/var/lib/clickhouse"
+      - "${ADPULSE_LAB_DIR}/clickhouse-logs:/var/log/clickhouse-server"
+  minio:
+    <<: *dev
+    ports: !override ["127.0.0.1:27500:9000", "127.0.0.1:27501:9001"]
+    volumes: ["${ADPULSE_LAB_DIR}/archive:/data"]
+  connect:
+    <<: *dev
+    ports: !override ["127.0.0.1:27583:8083"]
+    volumes:
+      - "${ADPULSE_LAB_DIR}/connect:/kafka/data"
+      - "${ADPULSE_LAB_DIR}/connect-logs:/kafka/logs"
+    tmpfs: [/kafka/config]
+  state-init:
+    <<: *dev
+    volumes: [*state]
+  jobmanager:
+    <<: *flink-dev
+    ports: !override ["127.0.0.1:27581:8081"]
+  taskmanager-1: *flink-dev
+  taskmanager-2: *flink-dev
+  bootstrap:
+    <<: *python-dev
+    volumes:
+      - *code
+      - *contracts
+      - ./bootstrap.py:/app/deployment/bootstrap.py:ro
+      - ./clickhouse:/app/deployment/clickhouse:ro
+      - ./debezium:/app/deployment/debezium:ro
+  collector:
+    <<: *python-dev
+    ports: !override ["127.0.0.1:27588:8088"]
+  sink: *python-dev
+  archive: *python-dev
+  api:
+    <<: *inspector
+    ports: !override ["127.0.0.1:27580:8080"]
+  inspection-init: *inspector
+  inspection-coverage: *inspector
+  inspection-metrics: *inspector
+  prometheus:
+    <<: *dev
+    ports: !override ["127.0.0.1:27590:9090"]
+    volumes: ["${ADPULSE_LAB_DIR}/prometheus:/prometheus"]
+  alertmanager:
+    <<: *dev
+    ports: !override ["127.0.0.1:27593:9093"]
+    volumes: ["${ADPULSE_LAB_DIR}/alertmanager:/alertmanager"]
+  grafana:
+    <<: *dev
+    ports: !override ["127.0.0.1:27530:3000"]
+    volumes: ["${ADPULSE_LAB_DIR}/grafana:/var/lib/grafana"]
+
+volumes: !reset {}

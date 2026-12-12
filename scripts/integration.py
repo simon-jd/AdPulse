@@ -19,6 +19,9 @@ from adpulse.generator import generate, save_dataset, send
 from adpulse.oracle import calculate, compare
 from adpulse.storage import ClickHouse
 
+FLINK_URL = os.getenv("ADPULSE_FLINK_URL", "http://localhost:18081").rstrip("/")
+COLLECTOR_URL = os.getenv("ADPULSE_COLLECTOR_URL", "http://localhost:8088").rstrip("/")
+
 
 def wait_until(check, timeout=180, label="condition"):
     end = time.monotonic() + timeout
@@ -35,13 +38,13 @@ def wait_until(check, timeout=180, label="condition"):
 
 
 def jobs():
-    response = requests.get("http://localhost:18081/jobs/overview", timeout=10)
+    response = requests.get(f"{FLINK_URL}/jobs/overview", timeout=10)
     response.raise_for_status()
     return [j for j in response.json()["jobs"] if j["state"] not in {"CANCELED", "FINISHED", "FAILED"}]
 
 
 def checkpoints():
-    return {job["jid"]: requests.get(f"http://localhost:18081/jobs/{job['jid']}/checkpoints", timeout=10).json() for job in jobs()}
+    return {job["jid"]: requests.get(f"{FLINK_URL}/jobs/{job['jid']}/checkpoints", timeout=10).json() for job in jobs()}
 
 
 def _memory_reconcile_live(expected_receipts=(), timeout=180):
@@ -112,7 +115,7 @@ def run(scenario="mixed", users=200, output="artifacts/integration"):
     dataset = generate(users=users, seed=seed, start_ms=now_ms() - users * 1000, scenario=scenario)
     save_dataset(dataset, root / "dataset")
     start = time.monotonic()
-    acknowledgements = send(dataset["transport"], "http://localhost:8088", batch_prefix=f"integration-{seed}")
+    acknowledgements = send(dataset["transport"], COLLECTOR_URL, batch_prefix=f"integration-{seed}")
     write_json(root / "acknowledgements.json", acknowledgements)
     receipt_ids = [receipt for ack in acknowledgements for receipt in ack["receipt_ids"]]
     report = reconcile_live(receipt_ids)

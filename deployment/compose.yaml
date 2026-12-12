@@ -1,4 +1,4 @@
-name: adpulse
+name: ${COMPOSE_PROJECT_NAME:-adpulse}
 
 x-python: &python
   image: adpulse-python:0.3.0

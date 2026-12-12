@@ -1,5 +1,6 @@
 PYTHON ?= .venv/bin/python
 MVN ?= mvn
+UP_FLAGS ?= --build
 COMPOSE = docker compose -f deployment/compose.yaml
 
 .PHONY: setup test java-test verify demo up down generate replay smoke drill lint query-check query-benchmark reconcile
@@ -17,7 +18,7 @@ verify: lint test java-test
 demo:
 	$(PYTHON) -m adpulse.cli demo --output artifacts/demo
 up: java-test
-	$(COMPOSE) up -d --build --wait
+	$(COMPOSE) up -d $(UP_FLAGS) --wait
 down:
 	$(COMPOSE) down
 generate:

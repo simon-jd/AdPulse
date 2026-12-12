@@ -1,5 +1,5 @@
 # Isolated local three-process failure lab. NOT three physical hosts or production HA.
-name: adpulse-quorum
+name: ${COMPOSE_PROJECT_NAME:-adpulse-quorum}
 x-broker: &broker
   image: apache/kafka:3.9.0
   healthcheck:
