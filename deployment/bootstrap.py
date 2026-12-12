@@ -21,7 +21,7 @@ def main():
     topics = ["adpulse.raw", "adpulse.clean", "adpulse.quality", "adpulse.quarantine", "adpulse.receipts",
               "adpulse.results.live-v1", "adpulse.cdc.public.campaign_versions", "__debezium-heartbeat.adpulse.cdc"]
     existing = admin.list_topics(timeout=30).topics
-    missing = [NewTopic(t, num_partitions=3, replication_factor=1,
+    missing = [NewTopic(t, num_partitions=3, replication_factor=int(os.getenv("ADPULSE_TOPIC_REPLICAS", "1")),
                        config={"cleanup.policy": "delete", "retention.ms": "604800000"}) for t in topics if t not in existing]
     futures = admin.create_topics(missing) if missing else {}
     for future in futures.values():
