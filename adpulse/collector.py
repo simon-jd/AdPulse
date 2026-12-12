@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import uuid
 from contextlib import asynccontextmanager
+from time import monotonic_ns
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import Response
@@ -19,10 +21,23 @@ ACK_TIME = Histogram("adpulse_collector_ack_seconds", "Kafka transaction commit 
 MAX_BYTES = 2 * 1024 * 1024
 
 
+def record_commit(path, batch_ids, events, started, writing, flushed, committing, committed):
+    """Optional lab trace. Never turn a committed batch into a retry on an I/O error."""
+    row = dict(batch_ids=batch_ids, events=events, started_ns=started, committed_ns=committed,
+               begin_ns=writing - started, raw_flush_ns=flushed - writing,
+               manifest_ns=committing - flushed, commit_ns=committed - committing)
+    try:
+        with open(path, "a", encoding="utf-8") as trace:
+            trace.write(canonical(row) + "\n")
+    except OSError:
+        logging.getLogger(__name__).exception("Cannot append collector transaction trace")
+
+
 class KafkaReceiptWriter:
     def __init__(self):
         from confluent_kafka import Producer
         self.prefix = os.getenv("TOPIC_PREFIX", "adpulse")
+        self.trace_path = os.getenv("COLLECTOR_TRACE_PATH")
         self.producer = Producer({
             "bootstrap.servers": os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:19092"),
             "enable.idempotence": True, "acks": "all",
@@ -50,7 +65,9 @@ class KafkaReceiptWriter:
 
         with self.lock, ACK_TIME.time():
             try:
+                started = monotonic_ns()
                 self.producer.begin_transaction()
+                writing = monotonic_ns()
                 for packet in packets:
                     event = packet["event"]
                     key = str(event.get("event_id", packet["receipt_id"])) if isinstance(event, dict) else packet["receipt_id"]
@@ -58,12 +75,15 @@ class KafkaReceiptWriter:
                                           on_delivery=callback(packet["receipt_id"], digest(packet)))
                 if self.producer.flush(30) or errors or len(delivery) != len(packets):
                     raise RuntimeError(f"Raw delivery failed: {errors}")
+                flushed = monotonic_ns()
                 manifest = dict(record_type="receipt", batch_id=batch_id, client_batch_id=client_batch_id,
                                 received_at=received_at, count=len(packets),
                                 records=sorted(delivery, key=lambda d: d["receipt_id"]),
                                 receipt_ids=[p["receipt_id"] for p in packets])
                 self.producer.produce(f"{self.prefix}.receipts", key=batch_id, value=canonical(manifest))
+                committing = monotonic_ns()
                 self.producer.commit_transaction(60)
+                committed = monotonic_ns()
             except Exception:
                 FAILED.inc()
                 try:
@@ -71,6 +91,9 @@ class KafkaReceiptWriter:
                 except Exception:
                     pass
                 raise
+        if self.trace_path:
+            record_commit(self.trace_path, [batch_id], len(packets), started, writing, flushed,
+                          committing, committed)
         ACCEPTED.inc(len(packets))
         return dict(batch_id=batch_id, client_batch_id=client_batch_id, accepted=len(packets),
                     received_at=received_at, manifest_sha256=digest(manifest), receipt_ids=manifest["receipt_ids"])
