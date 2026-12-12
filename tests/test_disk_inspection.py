@@ -236,3 +236,27 @@ def test_query_spool_closes_upstream_before_consumption_and_cleans_up(tmp_path, 
         with pytest.raises(ValueError):
             list(result)
     assert response.closed and not list(tmp_path.iterdir())
+
+
+def test_multiple_receipt_manifests_preserve_batch_identity_and_replay_order(tmp_path):
+    # read_committed exposes rows, without a transaction identifier. Archive
+    # several manifests together, with tied timestamps and shuffled raw rows.
+    objects = LocalObjects(tmp_path / "objects")
+    raw, manifests = [], []
+    for part, (batch, received) in enumerate([("b", 20), ("a", 20), ("c", 10)]):
+        refs = []
+        for i in range(2):
+            packet = dict(batch_id=batch, received_at=received, index=i, receipt_id=f"{batch}:{i}", event={})
+            location = dict(topic="adpulse.raw", partition=part, offset=i)
+            raw.append(dict(value=packet, **location))
+            refs.append(dict(receipt_id=packet["receipt_id"], sha256=digest(packet), **location))
+        manifest = dict(batch_id=batch, received_at=received, count=2, records=refs,
+                        receipt_ids=[ref["receipt_id"] for ref in refs])
+        manifests.append(dict(topic="adpulse.receipts", partition=0, offset=part, value=manifest))
+    archive_batch(objects, manifests + raw[::-1])
+    assert reconcile(verified_records(objects))["archived"] == 6
+    with closing(ArchiveIndex(tmp_path / "index.sqlite")) as index:
+        index.refresh(objects)
+        coverage = index.coverage()
+        assert coverage["archive_complete"] and coverage["acknowledged"] == 6
+        assert [p["receipt_id"] for p in index.packets()] == ["c:0", "c:1", "a:0", "a:1", "b:0", "b:1"]
