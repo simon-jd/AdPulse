@@ -41,9 +41,13 @@ def require(ok, why):
 def until(check, label, timeout=120, delay=1):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if result := check():
+        result = check()
+        remaining = deadline - time.monotonic()
+        if remaining < 0:
+            break
+        if result:
             return result
-        time.sleep(delay)
+        time.sleep(min(delay, remaining))
     raise TimeoutError(label)
 
 
@@ -192,16 +196,23 @@ def snapshot():
     return records
 
 
-def verify_source(records, requests_by_id, acks, copies):
+def verify_source(records, requests_by_id, acks, copies, previous=None):
+    """Only manifests verified by a preceding successful drill may lack a current request."""
+    if previous is None:
+        previous = {}
     raw = {k: v for k, v in records.items() if k[0] == INPUTS[0]}
     manifests = [v for k, v in records.items() if k[0] == INPUTS[1]]
     by_id = {m["batch_id"]: m for m in manifests}
     require(len(by_id) == len(manifests), "duplicate manifest")
+    hashes = {batch: digest(m) for batch, m in by_id.items()}
+    require(previous.items() <= hashes.items(), "verified manifest changed or disappeared")
     require(len({a["batch_id"] for a in acks}) == len(acks), "duplicate ACK")
     for ack in acks:
         m = by_id[ack["batch_id"]]
+        require(m["batch_id"] not in previous, "ACK for an earlier manifest")
         require(ack == dict(batch_id=m["batch_id"], client_batch_id=m["client_batch_id"], accepted=m["count"],
-                            received_at=m["received_at"], manifest_sha256=digest(m), receipt_ids=m["receipt_ids"]),
+                            received_at=m["received_at"], manifest_sha256=hashes[m["batch_id"]],
+                            receipt_ids=m["receipt_ids"]),
                 "ACK does not match committed manifest")
     counts, expected = Counter(), set()
     for m in manifests:
@@ -209,7 +220,8 @@ def verify_source(records, requests_by_id, acks, copies):
         ids = [f"{batch}:{i}" for i in range(m["count"])]
         require(ids == m["receipt_ids"] and len(ids) == len(m["records"])
                 and set(ids) == {r["receipt_id"] for r in m["records"]}, "invalid receipt list")
-        if client_id in requests_by_id:
+        if batch not in previous:
+            require(client_id in requests_by_id, f"unmatched manifest: {batch}")
             counts[client_id] += 1
             require(len(ids) == len(requests_by_id[client_id]["events"]), "wrong event count")
         for ref in m["records"]:
@@ -219,12 +231,12 @@ def verify_source(records, requests_by_id, acks, copies):
                     and p["receipt_id"] not in expected and p["batch_id"] == batch
                     and p["client_batch_id"] == client_id and p["received_at"] == m["received_at"],
                     "raw record disagrees with receipt")
-            if client_id in requests_by_id:
+            if batch not in previous:
                 require(p["event"] == requests_by_id[client_id]["events"][p["index"]], "wrong input payload")
             expected.add(p["receipt_id"])
     require(len(expected) == len(raw), "raw record without a manifest")
     require(counts == copies, f"unexpected visible attempts: {counts}")
-    return expected, {batch: digest(m) for batch, m in by_id.items()}
+    return expected, hashes
 
 
 def verify_pipeline(root, folder, records, expected, manifests, report):
@@ -402,11 +414,14 @@ def run(root, mode, case, timed, rows=None):
             key = f"{folder.name}-{i}"
             bodies[key] = dict(client_batch_id=key, events=generate(100, seed+i, start, "normal")["transport"][:100])
         write_json(folder / "inputs.json", bodies)
+        checkpoint = root / "verified-manifests.json"
+        previous = json.loads(checkpoint.read_text()) if checkpoint.exists() else {}
         acks, copies = exercise(folder, mode, case, nodes, admin, bodies, report, timed)
         records = snapshot()
-        expected, manifests = verify_source(records, bodies, acks, copies)
+        expected, manifests = verify_source(records, bodies, acks, copies, previous)
         report["missing_ack_events"] = 0
         verify_pipeline(root, folder, records, expected, manifests, report)
+        write_json(checkpoint, manifests)
         report["passed"] = True
     except Exception as exc:
         report["error"] = f"{type(exc).__name__}: {exc}"[:300]

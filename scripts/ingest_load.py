@@ -5,6 +5,7 @@ import argparse
 import asyncio
 import math
 import os
+import re
 import time
 from collections import Counter
 from pathlib import Path
@@ -43,10 +44,12 @@ def classify(row, response):
     try:
         ack = response.json()
         batch = ack["batch_id"]
+        checksum = ack["manifest_sha256"]
         if (not isinstance(batch, str) or not batch or ack["client_batch_id"] != row["client_batch_id"]
+                or not isinstance(checksum, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", checksum)
                 or ack["accepted"] != BATCH or ack["receipt_ids"] != [f"{batch}:{i}" for i in range(BATCH)]):
             return "invalid_ack"
-        row.update(batch_id=batch, manifest_sha256=ack["manifest_sha256"])
+        row.update(batch_id=batch, manifest_sha256=checksum)
     except (ValueError, TypeError, KeyError):
         return "invalid_ack"
     return "ack"

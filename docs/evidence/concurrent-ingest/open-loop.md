@@ -61,7 +61,10 @@ compare `adpulse.common.digest(manifest)` with `manifest_sha256`.
   drain. Rates divide by the fixed measurement duration. Latency, send lag
   and failure fractions use requests **scheduled** in that window, including
   their late outcomes. ACK latency is end minus sent. Percentiles use
-  nearest rank. HTTP 503 is a rejection. All non-ACK outcomes, including
+  nearest rank. An ACK requires a nonempty batch ID, matching client ID,
+  count and ordered receipt IDs, and a 64-digit hexadecimal manifest
+  hash. The [fault checks](fault-protocol.md) verify hash contents
+  against Kafka. HTTP 503 is a rejection. All non-ACK outcomes, including
   malformed responses, timeouts and unsent slots, contribute to the failure
   fraction. Warmup outcomes are separate.
 - Set `COLLECTOR_TRACE_PATH` to a fresh writable JSONL path for each run and

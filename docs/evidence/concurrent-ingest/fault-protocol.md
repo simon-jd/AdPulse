@@ -49,16 +49,21 @@ the final HTTP success, including retries, before broker restart. Run
 that version only with reserved CPUs. Failed drains stay failed.
 
 Read all six committed partitions from offset zero through their high
-offsets after stopping the collectors. Match ACKs to complete manifest
+offsets after stopping the collectors. Start with no verified batches.
+After each successful downstream check, save each batch ID and its
+manifest hash in the lab's `verified-manifests.json`. All previous
+entries must remain present and unchanged. Every new manifest
+must match a request from this case. Match ACKs to complete manifest
 hashes and verify receipt ownership, original payloads, offsets and
 hashes in both directions. Require exact input and manifest equality
 with the indexed archive and manifest equality with ClickHouse. Require
 one non-signal disposition per receipt and one cleaned record per
 distinct normal event ID. Replay the entire accumulated archive in
 disk order and compare with the live latest business results, allowing
-up to 210 seconds for downstream convergence. A pass requires zero
-missing acknowledged events, pending receipts, differences, duplicate
-cleaned events and duplicate logical metric or association keys.
+up to 210 seconds for downstream convergence, including completion of
+the last check. A pass requires zero missing acknowledged events,
+pending receipts, differences, duplicate cleaned events and duplicate
+logical metric or association keys.
 Physical retries and superseded snapshots do not count as duplicate
 business results. A failed prerequisite or timeout fails the case.
 Retain its report even if a later run succeeds. The workload exercises

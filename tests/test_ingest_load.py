@@ -137,3 +137,12 @@ def test_collector_traces_committed_transactions_only(tmp_path, monkeypatch):
     producer.commit_transaction.side_effect = None
     writer.trace_path = tmp_path  # Unwritable as a file, but the transaction is durable.
     assert writer.accept([{}], "third")["accepted"] == 1
+
+
+@pytest.mark.parametrize("bad_hash", [None, 123, "x", "a" * 63, "a" * 65, "g" * 64, "a" * 63 + "\n"])
+def test_malformed_manifest_hash_is_a_failed_slot(bad_hash):
+    row = dict(client_batch_id="load-7-0")
+    ack = dict(client_batch_id="load-7-0", batch_id="one", accepted=100, manifest_sha256=bad_hash,
+               receipt_ids=[f"one:{i}" for i in range(100)])
+    assert load.classify(row, httpx.Response(202, json=ack)) == "invalid_ack"
+    assert "batch_id" not in row and "manifest_sha256" not in row
