@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import math
+import os
 import time
 from collections import Counter
 from pathlib import Path
@@ -152,6 +153,35 @@ def summarize(config, rows, trace=None):
     return report
 
 
+def process_ticks(pid):
+    # Fields 14 and 15 of Linux process stat include all threads. A process
+    # name in parentheses can contain spaces and closing parentheses.
+    fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    return int(fields[11]) + int(fields[12])
+
+
+async def sample_cpu(pid, config):
+    samples = []
+    for target in (config["start_ns"] + config["warmup"] * SECOND, config["stop_ns"]):
+        await asyncio.sleep(max(0, target - monotonic_ns()) / SECOND)
+        try:
+            ticks = process_ticks(pid)
+        except OSError as exc:
+            return dict(samples=samples, error=type(exc).__name__)
+        samples.append(dict(target_ns=target, sampled_ns=monotonic_ns(), ticks=ticks))
+    return dict(samples=samples, ticks_per_second=os.sysconf("SC_CLK_TCK"))
+
+
+def cpu_cost(cpu, events):
+    """Milliseconds of collector CPU per thousand ACKed events in the same window."""
+    if not events or "error" in cpu:
+        return None
+    first, last = cpu["samples"]
+    if any(abs(s["sampled_ns"] - s["target_ns"]) > 100_000_000 for s in cpu["samples"]):
+        return None
+    return (last["ticks"] - first["ticks"]) * 1_000_000 / (cpu["ticks_per_second"] * events)
+
+
 async def run(args):
     directory = args.output
     directory.mkdir(parents=True, exist_ok=False)
@@ -166,15 +196,21 @@ async def run(args):
                           event_start_ms=start_ms, start_ns=start, start_utc_ns=time.time_ns(),
                           stop_ns=start + (args.warmup + args.seconds) * SECOND)
             write_json(directory / "config.json", config)
-            await drive(client, config, samples, output)
+            load = drive(client, config, samples, output)
+            if args.collector_pid:
+                cpu, _ = await asyncio.gather(sample_cpu(args.collector_pid, config), load)
+            else:
+                await load
     trace = None
     if args.trace:
         trace = read_jsonl(args.trace) if args.trace.exists() else []
     report = summarize(config, read_jsonl(directory / "requests.jsonl"), trace)
     if args.trace:
         report["trace_file_missing"] = not args.trace.exists()
+    if args.collector_pid:
+        report.update(collector_cpu=cpu, cpu_ms_per_1000_events=cpu_cost(cpu, report["ack_events_in_window"]))
     write_json(directory / "summary.json", report)
-    print(canonical(report))
+    return report
 
 
 def main():
@@ -187,12 +223,13 @@ def main():
     parser.add_argument("--max-in-flight", type=int, default=512)
     parser.add_argument("--timeout", type=float, default=5, help="Total HTTP attempt budget in seconds")
     parser.add_argument("--trace", type=Path, help="Collector transaction JSONL, one file per run")
+    parser.add_argument("--collector-pid", type=int, help="Sample Linux collector user and system CPU ticks")
     parser.add_argument("--output", type=Path, required=True, help="A new directory")
     args = parser.parse_args()
     if (args.warmup < 0 or min(args.rate, args.seconds, args.max_in_flight, args.timeout) <= 0
             or not math.isfinite(args.timeout)):
         parser.error("Warmup must be nonnegative and rate, duration, limit and timeout must be positive")
-    asyncio.run(run(args))
+    print(canonical(asyncio.run(run(args))))
 
 
 if __name__ == "__main__":

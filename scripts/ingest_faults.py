@@ -78,6 +78,14 @@ def topology(admin):
     return parts[INPUTS[0]][0].leader
 
 
+def require_quorum(admin):
+    leader = until(lambda: topology(admin), "all replicas")
+    configs = [ConfigResource(ResourceType.TOPIC, t) for t in (*INPUTS, "__transaction_state")]
+    for future in admin.describe_configs(configs).values():
+        require(future.result(30)["min.insync.replicas"].value == "2", "expected min ISR 2")
+    return leader
+
+
 def coordinator(node, txid):
     info = docker("exec", node, "/opt/kafka/bin/kafka-transactions.sh", "--bootstrap-server", "localhost:9092",
                   "describe", "--transactional-id", txid)
@@ -368,7 +376,7 @@ def exercise(folder, mode, case, nodes, admin, bodies, report, timed):
     return acks, copies
 
 
-def run(root, mode, case, timed):
+def run(root, mode, case, timed, rows=None):
     folder = root / f"{mode}-{case}-{uuid.uuid4().hex[:10]}"
     folder.mkdir()
     report = dict(mode=mode, case=case, passed=False, attempts=[], run=folder.name,
@@ -378,10 +386,7 @@ def run(root, mode, case, timed):
     try:
         nodes = lab_nodes(root)
         admin = AdminClient({"bootstrap.servers": BOOTSTRAP})
-        until(lambda: topology(admin), "all replicas")
-        configs = [ConfigResource(ResourceType.TOPIC, t) for t in (*INPUTS, "__transaction_state")]
-        for future in admin.describe_configs(configs).values():
-            require(future.result(30)["min.insync.replicas"].value == "2", "expected min ISR 2")
+        require_quorum(admin)
         objects = S3Objects()
 
         def ready():
@@ -408,6 +413,8 @@ def run(root, mode, case, timed):
         raise
     finally:
         write_json(folder / "result.json", report)
+        if rows is not None:
+            rows.write(canonical(report) + "\n")
         print(canonical(report), flush=True)
 
 

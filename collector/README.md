@@ -42,3 +42,5 @@ D 用最近的提交耗时估算等待。初值为 10 ms，每次取旧值的 7/
 预算只用于接入决策，无法保证实际响应时间。拒绝准入时返回 503 和 `Retry-After: 1`。
 客户端超时重试时保留原事件 ID。相同 `client_batch_id` 可能对应多份清单。
 参见[故障验证方法](../docs/evidence/concurrent-ingest/fault-protocol.md)。
+
+[并发接入的负载表、故障验收与容量判定规则](../docs/evidence/concurrent-ingest/protocol.md)
