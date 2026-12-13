@@ -1,15 +1,15 @@
 # Concurrent ingestion after Kafka commit
 
-**21 of 21 checks passed** for collector restart, producer fencing and
-retry after a lost response. Across seven separate three-broker stacks,
-clients received 4,900 event acknowledgements. The 5,600 raw records
-included 700 repeated events after timeouts. All seven replays matched
-the live business results with zero duplicate business keys and zero
-missing acknowledged events. See [attempt counts and raw rows](faults.md).
+**All 35 fault checks passed.** Across seven collector modes, clients
+received 105 acknowledgements for 10,500 events. Kafka, the disk archive
+and ClickHouse agreed on 112 manifests covering 11,200 raw records.
+Retries after lost responses accounted for 700 repeated events. No
+acknowledged event was missing and no duplicate business key survived.
+See the [fault table and raw rows](faults.md).
 
 | Question | Result |
 | --- | --- |
-| How long do four requests take to clear after losing a leader or coordinator? | Pending |
+| How long do four requests take to clear after losing a leader or coordinator? | [9.388–23.641 s](faults.md#fault-checks) including retries, one trial per mode and fault |
 | How many events/s can each mode acknowledge within the latency and failure limits? | Pending |
 | What do shared commits change at the same offered load? | Pending |
 | Which mode should a caller choose? | Pending |
