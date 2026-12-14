@@ -10,8 +10,8 @@ See the [fault table and raw rows](faults.md).
 | Question | Result |
 | --- | --- |
 | How long do four requests take to clear after losing a leader or coordinator? | [9.388–23.641 s](faults.md#fault-checks) including retries, one trial per mode and fault |
-| How many events/s can each mode acknowledge within the latency and failure limits? | Pending |
-| What do shared commits change at the same offered load? | Pending |
+| How many events/s can each mode acknowledge within the latency and failure limits? | [B8 acknowledged 23,961.67 events/s and D 23,981.67](capacity.md#highest-qualifying-offered-rate) at the highest tested load |
+| What do shared commits change at the same offered load? | [D versus B8 at 240 requests/s](capacity.md#shared-commits-against-b8) gained 25 ACK events/s and added 84.467 ms to p99 by paired medians |
 | Which mode should a caller choose? | Pending |
 
 ## What changes across modes
