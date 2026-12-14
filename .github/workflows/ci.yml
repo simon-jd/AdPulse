@@ -28,7 +28,15 @@ jobs:
       - name: Install locked dependencies
         run: make setup
       - name: Python and Flink operator correctness
-        run: make verify
+        shell: bash
+        run: |
+          mkdir -p artifacts/ci
+          log=artifacts/ci/verify.log
+          if ! make verify MVN='mvn -B -ntp -Daether.connector.basic.threads=3' 2>&1 | tee "$log"; then
+            grep -E '^FAILED tests/|^ERROR tests/|^\[ERROR\] |^make: ' "$log" |
+              sed -n '1,6{s/%/%25/g;s/^/::error::/;p;}'
+            exit 1
+          fi
       - name: Actual Kafka, Flink, ClickHouse, CDC and S3 acceptance
         run: bash scripts/ci_smoke.sh
       - name: Upload runtime and failure evidence
