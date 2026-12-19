@@ -44,7 +44,9 @@ def worker(fixture, work, profile):
         while frame:
             module = frame.f_globals.get("__name__", "")
             name = frame.f_code.co_name
-            if module.startswith(("jsonschema", "referencing", "jsonschema_rs")):
+            if (module == "adpulse.oracle" and name == "check") or module.startswith(
+                ("jsonschema", "referencing", "jsonschema_rs")
+            ):
                 bucket = "schema validation"
                 break
             if module == "adpulse.oracle" and name == "add":

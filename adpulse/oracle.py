@@ -7,14 +7,38 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+from jsonschema_rs import Draft202012Validator
+
 from .common import business_key, canonical, digest, load_rules, scope, validator
 
 COUNTERS = ("impressions", "clicks", "matched_conversions", "unmatched_conversions", "converted_clicks", "value_minor")
 DIMENSIONS = ("advertiser_id", "app_id", "campaign_id", "region", "app_version", "experiment_id", "variant", "currency", "channel")
 
 
+def event_errors():
+    """Compile once for the flat JSON event stream, retaining the original error policy."""
+    reference = validator()
+    compiled = Draft202012Validator(reference.schema, offline=True)
+
+    def check(event):
+        # Keep non-JSON values, floats and out-of-range integers on the reference
+        # implementation. The native validator need only prove a successful row.
+        if type(event) is dict and all(
+            type(k) is str and (type(v) is str or (type(v) is int and -(2**63) <= v < 2**63))
+            for k, v in event.items()
+        ):
+            try:
+                if compiled.is_valid(event):
+                    return ()
+            except UnicodeError:
+                pass
+        return reference.iter_errors(event)
+
+    return check
+
+
 def normalize(records, rules, storage=None):
-    validate = validator()
+    check = event_errors()
     events = storage.sequence("events") if storage else []
     quality = storage.sequence("quality") if storage else []
     seen_ids = storage.mapping("seen_ids") if storage else set()
@@ -31,7 +55,7 @@ def normalize(records, rules, storage=None):
                 if source in event and target not in event:
                     event[target] = event.pop(source)
             event["received_at"] = packet["received_at"]
-        errors = sorted(validate.iter_errors(event), key=lambda e: str(e.path))
+        errors = sorted(check(event), key=lambda e: str(e.path))
         if errors:
             quality.append(dict(quality_row, disposition="quarantined", error_code="SCHEMA_INVALID", detail=errors[0].message))
             continue

@@ -16,6 +16,7 @@ idna==3.19
 iniconfig==2.3.0
 jmespath==1.1.0
 jsonschema==4.23.0
+jsonschema-rs==0.66.1
 jsonschema-specifications==2025.9.1
 packaging==26.3
 pluggy==1.6.0
