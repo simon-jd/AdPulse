@@ -11,7 +11,7 @@ setup:
 test:
 	$(PYTHON) -m pytest -q
 java-test:
-	$(MVN) -f flink-jobs/pom.xml -Dmaven.repo.local=$(CURDIR)/.cache/m2 verify
+	$(MVN) -f flink-jobs/pom.xml -Dmaven.repo.local="$(CURDIR)/.cache/m2" verify
 lint:
 	.venv/bin/ruff check adpulse tests scripts
 verify: lint test java-test

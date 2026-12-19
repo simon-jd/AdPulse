@@ -122,12 +122,15 @@ def test_failed_faults_are_saved_to_both_case_and_unit_reports(monkeypatch, tmp_
         raise TimeoutError("broker startup")
 
     monkeypatch.setenv("ADPULSE_CPUSET", "24-31")
+    # Model the pinned Linux client independently of the test runner OS.
+    monkeypatch.setattr(matrix.faults.os, "sched_getaffinity", lambda _: {24, 25}, raising=False)
     monkeypatch.setattr(matrix.faults, "lab_nodes", unavailable)
     path = tmp_path / "rows.jsonl"
     with path.open("x") as rows, pytest.raises(TimeoutError):
         matrix.faults.run(tmp_path, "A0", 3, False, rows)
     [row] = matrix.read_jsonl(path)
     assert not row["passed"] and row["error"] == "TimeoutError: broker startup"
+    assert row["client_cpus"] == [24, 25]
     assert matrix.json.loads((tmp_path / row["run"] / "result.json").read_text()) == row
 
 
