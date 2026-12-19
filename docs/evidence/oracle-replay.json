@@ -1,0 +1,285 @@
+{
+  "manifest": "83ce137954864d15df3a7259c681936821f17db31fa0db4213d602b9c4c8c698",
+  "python": "3.12.14 (main, Sep  1 2026, 14:09:38) [Clang 22.1.3 ]",
+  "sqlite": "3.53.1",
+  "os": "macOS-27.0.1-arm64-arm-64bit",
+  "revision": [
+    "4aafa200b251bc95ea9211078f15d43c9efd3cec",
+    "dbb5ed5fba1ffb46e952bf38986ccb25ec470f3e"
+  ],
+  "pairs": [
+    {
+      "arm": 0,
+      "pair": 0,
+      "wall_s": 49.37801041547209,
+      "verify_s": 6.762495458126068,
+      "calculate_s": 40.62149079144001,
+      "output_s": 1.9777827505022287,
+      "close_s": 0.01624141540378332,
+      "user_s": 44.89127,
+      "system_s": 2.861001,
+      "peak_rss_bytes": 163299328,
+      "scratch_bytes": 634044416,
+      "samples": {}
+    },
+    {
+      "arm": 1,
+      "pair": 0,
+      "wall_s": 33.96654433384538,
+      "verify_s": 7.109562499448657,
+      "calculate_s": 24.924268583767116,
+      "output_s": 1.9224962508305907,
+      "close_s": 0.010216999799013138,
+      "user_s": 29.329072,
+      "system_s": 2.93576,
+      "peak_rss_bytes": 206929920,
+      "scratch_bytes": 634044416,
+      "samples": {}
+    },
+    {
+      "arm": 1,
+      "pair": 1,
+      "wall_s": 31.502717999741435,
+      "verify_s": 6.738744624890387,
+      "calculate_s": 22.892706332728267,
+      "output_s": 1.8622739175334573,
+      "close_s": 0.008993124589323997,
+      "user_s": 28.205537999999997,
+      "system_s": 2.585879,
+      "peak_rss_bytes": 214040576,
+      "scratch_bytes": 634044416,
+      "samples": {}
+    },
+    {
+      "arm": 0,
+      "pair": 1,
+      "wall_s": 47.194029374979436,
+      "verify_s": 6.8016432505100965,
+      "calculate_s": 38.556377415545285,
+      "output_s": 1.825250250287354,
+      "close_s": 0.010758458636701107,
+      "user_s": 43.937681999999995,
+      "system_s": 2.578119,
+      "peak_rss_bytes": 175603712,
+      "scratch_bytes": 634044416,
+      "samples": {}
+    },
+    {
+      "arm": 0,
+      "pair": 2,
+      "wall_s": 49.30344670917839,
+      "verify_s": 8.113086125813425,
+      "calculate_s": 39.35733720846474,
+      "output_s": 1.8249233327805996,
+      "close_s": 0.00810004211962223,
+      "user_s": 44.531448999999995,
+      "system_s": 2.722684,
+      "peak_rss_bytes": 176455680,
+      "scratch_bytes": 634044416,
+      "samples": {}
+    },
+    {
+      "arm": 1,
+      "pair": 2,
+      "wall_s": 32.93427712470293,
+      "verify_s": 6.91491745878011,
+      "calculate_s": 24.150284457951784,
+      "output_s": 1.8581956252455711,
+      "close_s": 0.010879582725465298,
+      "user_s": 28.645685,
+      "system_s": 2.696481,
+      "peak_rss_bytes": 180273152,
+      "scratch_bytes": 634044416,
+      "samples": {}
+    },
+    {
+      "arm": 1,
+      "pair": 3,
+      "wall_s": 30.911238541826606,
+      "verify_s": 6.7325550420209765,
+      "calculate_s": 22.37395174987614,
+      "output_s": 1.7961249584332108,
+      "close_s": 0.008606791496276855,
+      "user_s": 27.842338,
+      "system_s": 2.461744,
+      "peak_rss_bytes": 180486144,
+      "scratch_bytes": 634044416,
+      "samples": {}
+    },
+    {
+      "arm": 0,
+      "pair": 3,
+      "wall_s": 46.88088295888156,
+      "verify_s": 6.762696708552539,
+      "calculate_s": 38.281174916774035,
+      "output_s": 1.827381208539009,
+      "close_s": 0.009630125015974045,
+      "user_s": 43.6278,
+      "system_s": 2.5328019999999998,
+      "peak_rss_bytes": 176439296,
+      "scratch_bytes": 634044416,
+      "samples": {}
+    },
+    {
+      "arm": 0,
+      "pair": 4,
+      "wall_s": 47.14221229031682,
+      "verify_s": 6.704019290395081,
+      "calculate_s": 38.58532108459622,
+      "output_s": 1.840708832256496,
+      "close_s": 0.01216308306902647,
+      "user_s": 43.640274999999995,
+      "system_s": 2.611554,
+      "peak_rss_bytes": 209305600,
+      "scratch_bytes": 634044416,
+      "samples": {}
+    },
+    {
+      "arm": 1,
+      "pair": 4,
+      "wall_s": 32.52548858243972,
+      "verify_s": 6.753943916410208,
+      "calculate_s": 23.91491779126227,
+      "output_s": 1.8451124168932438,
+      "close_s": 0.011514457874000072,
+      "user_s": 28.617733,
+      "system_s": 2.744548,
+      "peak_rss_bytes": 214237184,
+      "scratch_bytes": 634044416,
+      "samples": {}
+    },
+    {
+      "arm": 1,
+      "pair": 5,
+      "wall_s": 30.77472933381796,
+      "verify_s": 6.7579962918534875,
+      "calculate_s": 22.194827207364142,
+      "output_s": 1.8131389589980245,
+      "close_s": 0.008766875602304935,
+      "user_s": 27.721904000000002,
+      "system_s": 2.437575,
+      "peak_rss_bytes": 216514560,
+      "scratch_bytes": 634044416,
+      "samples": {}
+    },
+    {
+      "arm": 0,
+      "pair": 5,
+      "wall_s": 46.95592545904219,
+      "verify_s": 6.817736209370196,
+      "calculate_s": 38.27166674938053,
+      "output_s": 1.8563766665756702,
+      "close_s": 0.01014583371579647,
+      "user_s": 43.699998,
+      "system_s": 2.611279,
+      "peak_rss_bytes": 177799168,
+      "scratch_bytes": 634044416,
+      "samples": {}
+    }
+  ],
+  "profiles": [
+    {
+      "arm": 1,
+      "pair": -1,
+      "wall_s": 31.592665209434927,
+      "verify_s": 6.871026041917503,
+      "calculate_s": 22.785422707907856,
+      "output_s": 1.927560250274837,
+      "close_s": 0.008656209334731102,
+      "user_s": 28.236152,
+      "system_s": 2.713326,
+      "peak_rss_bytes": 215269376,
+      "scratch_bytes": 634044416,
+      "samples": {
+        "archive.__init__": 1,
+        "archive.refresh": 2514,
+        "archive.chunks": 69,
+        "archive._acknowledgements": 263,
+        "archive.coverage": 7,
+        "oracle.calculate": 5569,
+        "archive.packets": 386,
+        "schema validation": 235,
+        "aggregate": 4648,
+        "output hashing": 843,
+        "close": 2,
+        "archive.close": 1
+      }
+    },
+    {
+      "arm": 0,
+      "pair": -1,
+      "wall_s": 47.21482899971306,
+      "verify_s": 7.017098207958043,
+      "calculate_s": 38.360709458589554,
+      "output_s": 1.8271784158423543,
+      "close_s": 0.009842917323112488,
+      "user_s": 43.76225,
+      "system_s": 2.6249369999999996,
+      "peak_rss_bytes": 212893696,
+      "scratch_bytes": 634044416,
+      "samples": {
+        "archive.__init__": 1,
+        "archive.refresh": 2522,
+        "archive.chunks": 84,
+        "archive._acknowledgements": 263,
+        "archive.coverage": 7,
+        "oracle.calculate": 5842,
+        "archive.packets": 375,
+        "schema validation": 7961,
+        "aggregate": 4467,
+        "output hashing": 818,
+        "close": 2,
+        "archive.close": 1
+      }
+    }
+  ],
+  "outputs": {
+    "quality": {
+      "count": 200146,
+      "sha256": "4ccccc91c357a2844f04781129aa7c601d47218a4f592d23fa0cd177e3c4d317"
+    },
+    "metrics": {
+      "count": 63392,
+      "sha256": "22e1035b1d0d12c9452a3421d4d52b4b84b280ec486f37aa32ccc9715fbd2854"
+    },
+    "associations": {
+      "count": 27626,
+      "sha256": "0a68b819aac623e44388fc557cbbe57eb8775fb21edcf4261d172e662e651f8e"
+    },
+    "metadata": {
+      "release_id": "fixed-fixture",
+      "rule_version": "rules-v1",
+      "rules_sha256": "cc839c14180529baf2f99d1ce4e65e82e49c62672e41547fe05c0fa405c83e4f",
+      "input_records": 200000,
+      "clean_events": 163580
+    }
+  },
+  "summary": [
+    {
+      "seconds": {
+        "50": 47.14221229031682,
+        "95": 49.37801041547209,
+        "99": 49.37801041547209,
+        "99.9": 49.37801041547209
+      },
+      "median_s": 47.16812083264813,
+      "sd_s": 1.1922329253484765,
+      "records_per_s": 4183.305368565864,
+      "median_cpu_s": 46.413539,
+      "median_rss": 176447488.0
+    },
+    {
+      "seconds": {
+        "50": 31.502717999741435,
+        "95": 33.96654433384538,
+        "99": 33.96654433384538,
+        "99.9": 33.96654433384538
+      },
+      "median_s": 32.01410329109058,
+      "sd_s": 1.2559658479535805,
+      "records_per_s": 6230.044521149296,
+      "median_cpu_s": 31.066791499999997,
+      "median_rss": 210485248.0
+    }
+  ]
+}
